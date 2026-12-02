@@ -1,0 +1,49 @@
+name: Pages preview CI
+
+"on":
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages-preview-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  preview:
+    name: Preview browser checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+      EXPECTED_BASE: ${{ github.event.pull_request.base.sha }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+
+      - name: Verify exact preview source
+        run: |
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test -s index.html
+          test -f .nojekyll
+
+      - name: Install the browser test tools
+        run: |
+          python3 -m venv "$RUNNER_TEMP/pages-preview-venv"
+          "$RUNNER_TEMP/pages-preview-venv/bin/python" -m pip install pytest==8.4.2 playwright==1.56.0
+          "$RUNNER_TEMP/pages-preview-venv/bin/python" -m playwright install --with-deps chromium firefox webkit
+
+      - name: Test the loopback preview
+        env:
+          PREVIEW_FONT_MODE: fallback
+        run: |
+          "$RUNNER_TEMP/pages-preview-venv/bin/python" -m pytest -q tests/test_anchor_navigation.py
+
+      - name: Record preview evidence
+        run: |
+          printf 'Preview browser checks passed\n\nHead `%s`\n\nBase `%s`\n' \
+            "$EXPECTED_HEAD" "$EXPECTED_BASE" >> "$GITHUB_STEP_SUMMARY"
